@@ -4,4 +4,6 @@
 .student-brand-signature{min-height:88px;margin-top:auto;padding:14px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.08);border-radius:16px;background:rgba(255,255,255,.035)}
 .student-brand-signature img{display:block;width:100%;max-width:170px;max-height:62px;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.2))}
 .student-brand-signature+.student-logout{margin-top:8px}
+
+@media(max-width:640px){.student-page{padding-bottom:126px}}
 @media(max-width:640px){.student-brand-signature{min-height:74px}}

@@ -18,3 +18,25 @@
 /* O vídeo de orientação preserva o formato amplo no desktop e prioriza vídeos verticais no celular. */
 .assessment-video-shell{position:relative}.assessment-video{padding-top:0;aspect-ratio:16/9;overflow:hidden;border-radius:14px;background:#071126}.assessment-video iframe{border-radius:0}.assessment-video-mobile-cover{display:none}.assessment-video-expand{position:absolute;right:10px;bottom:10px;z-index:2;display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:8px 11px;background:rgba(7,17,38,.86);color:#fff;font:inherit;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25);backdrop-filter:blur(8px)}.assessment-video-expand:hover{background:#011663}.assessment-video-expand:focus-visible,.assessment-video-close:focus-visible,.assessment-video-mobile-cover:focus-visible{outline:3px solid #8db8ff;outline-offset:3px}.assessment-video-lightbox{position:fixed;inset:0;z-index:2200;display:grid;place-items:center;padding:24px;background:rgba(1,4,26,.88);backdrop-filter:blur(10px)}.assessment-video-lightbox-card{position:relative;width:min(1100px,94vw)}.assessment-video-expanded{width:100%;margin:0;border-radius:20px;box-shadow:0 30px 90px rgba(0,0,0,.48)}.assessment-video-close{position:absolute;right:-14px;top:-14px;z-index:3;width:42px;height:42px;border:0;border-radius:50%;background:#fff;color:#01155c;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 @media(max-width:540px){.assessment-intro-video .assessment-video-shell{width:min(100%,390px);margin-inline:auto;aspect-ratio:9/16;border-radius:18px;overflow:hidden;background:#071126}.assessment-video-shell>.assessment-video{display:none}.assessment-video-mobile-cover{position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;border:0;background:#071126;cursor:pointer;overflow:hidden}.assessment-video-mobile-cover img{position:absolute;display:block}.assessment-video-cover-foreground{inset:0;width:100%;height:100%;object-fit:contain;object-position:center;background:#071126}.assessment-video-mobile-cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(1,4,26,.08),transparent 22%,transparent 72%,rgba(1,4,26,.28));pointer-events:none}.assessment-video-play{position:absolute;left:50%;top:50%;z-index:2;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;transform:translate(-50%,-50%);background:#ff0033;color:#fff;font-size:25px;box-shadow:0 12px 28px rgba(0,0,0,.35);padding-left:4px}.assessment-video-expand{right:9px;bottom:9px;padding:9px 12px}.assessment-video-lightbox{padding:10px}.assessment-video-lightbox-card{width:min(94vw,430px);max-height:96vh}.assessment-video-lightbox-card .assessment-video-expanded{display:block;aspect-ratio:9/16;max-height:94vh;margin-inline:auto;border-radius:20px;overflow:hidden}.assessment-video-lightbox-card .assessment-video-expanded iframe{left:62%;width:316%;height:100%;transform:translateX(-62%)}.assessment-video-close{right:6px;top:6px;width:40px;height:40px;background:rgba(255,255,255,.94)}}
+
+/* Correções mobile: vídeo sem recorte, ações visíveis e cartões de fotos legíveis. */
+@media(max-width:640px){
+  .photo-grid{gap:16px}
+  .photo-guide-card{grid-template-columns:1fr;padding:14px;gap:14px}
+  .photo-guide-preview{width:100%;height:auto;min-height:280px;aspect-ratio:3/4}
+  .photo-guide-content{min-height:0;gap:9px}
+  .photo-guide-content>strong{font-size:17px}
+  .photo-guide-content p{display:block;overflow:visible;font-size:13px;line-height:1.55}
+  .photo-guide-content small{font-size:12px;line-height:1.5}
+  .photo-grid .photo-guide-card .photo-upload{min-height:44px;padding:12px;display:grid;place-items:center;font-size:13px}
+}
+@media(max-width:540px){
+  .stage-panel{scroll-margin-top:82px}
+  .stage-actions{display:grid;grid-template-columns:1fr;gap:9px}
+  .stage-actions button{min-height:46px;font-weight:750}
+  .stage-actions .primary{grid-row:1}
+  .assessment-message{position:fixed;left:14px;right:14px;bottom:96px;z-index:90;margin:0;padding:14px 16px;border:1px solid #c7d7ff;box-shadow:0 16px 38px rgba(15,23,42,.2);font-weight:750}
+  .assessment-video-lightbox-card .assessment-video-expanded{width:min(100%,430px)}
+  .assessment-video-lightbox-card .assessment-video-expanded iframe{inset:0;width:100%;height:100%;transform:none}
+}
+@media(max-width:380px){.photo-guide-preview{min-height:250px}}
