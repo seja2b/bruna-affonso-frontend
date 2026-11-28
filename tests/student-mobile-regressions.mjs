@@ -24,3 +24,11 @@ test('postural photo cards and bottom spacing are mobile-safe', () => {
   assert.match(styles, /\.photo-guide-preview\{width:100%;height:auto;min-height:280px;aspect-ratio:3\/4\}/)
   assert.match(shell, /\.student-page\{padding-bottom:126px\}/)
 })
+
+test('student photos accept phone formats and remain visibly saved', () => {
+  assert.match(assessments, /accept="image\/\*,\.heic,\.heif"/)
+  assert.match(assessments, /prepareAssessmentPhoto/)
+  assert.match(assessments, /responseType: 'blob'/)
+  assert.match(assessments, /Foto anexada e salva com segurança/)
+  assert.match(styles, /\.saved-photo/)
+})

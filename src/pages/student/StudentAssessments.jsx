@@ -14,6 +14,57 @@ const stages = [
 
 const statusLabel = { PENDING: 'Pendente', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída' }
 
+const assessmentPhotoMaxBytes = 12 * 1024 * 1024
+const browserReadyPhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+async function photoAsJpeg(file) {
+  const source = URL.createObjectURL(file)
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('Não foi possível abrir esta foto. No iPhone, escolha uma imagem em formato mais compatível.'))
+      element.src = source
+    })
+    const largestSide = Math.max(image.naturalWidth, image.naturalHeight)
+    const scale = Math.min(1, 2200 / largestSide)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
+    if (!blob) throw new Error('Não foi possível preparar esta foto para o envio.')
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'avaliacao'}.jpg`, { type: 'image/jpeg', lastModified: Date.now() })
+  } finally {
+    URL.revokeObjectURL(source)
+  }
+}
+
+async function prepareAssessmentPhoto(file) {
+  if (!file?.type?.startsWith('image/') && !/\.(heic|heif)$/i.test(file?.name || '')) throw new Error('Selecione uma foto válida.')
+  const needsConversion = !browserReadyPhotoTypes.has(file.type) || file.size > 7 * 1024 * 1024
+  const prepared = needsConversion ? await photoAsJpeg(file) : file
+  if (prepared.size > assessmentPhotoMaxBytes) throw new Error('A foto ficou muito grande. Escolha outra imagem ou reduza o tamanho antes de enviar.')
+  return prepared
+}
+
+function SavedPhoto({ photo }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    if (!photo) return undefined
+    let objectUrl
+    let active = true
+    api.get(photo.url, { responseType: 'blob' }).then(({ data }) => {
+      if (!active) return
+      objectUrl = URL.createObjectURL(data)
+      setSrc(objectUrl)
+    }).catch(() => setSrc(''))
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [photo?.id, photo?.url])
+  if (!photo) return null
+  return <div className="saved-photo" aria-live="polite">{src ? <img src={src} alt="Foto anexada e salva" /> : <span>Foto salva ✓</span>}<strong>Foto anexada e salva</strong></div>
+}
+
 function Video({ url }) {
   const [expanded, setExpanded] = useState(false)
   useEffect(() => {
@@ -60,7 +111,7 @@ export default function StudentAssessments({ mode = 'assessment' }) {
   const setField = (stage, key, value) => { setForm((old) => ({ ...old, [stage]: { ...(old[stage] || {}), [key]: value } })); setDirtyStages((old) => ({ ...old, [stage]: true })) }
   const displayedCycle = dirtyStages.BODY || dirtyStages.STRENGTH ? { ...cycle, strengthTest: form.STRENGTH || {}, bodyAssessment: form.BODY || {}, strengthPreview: true } : cycle
   async function save(stage, complete) { try { setBusy(true); setMessage(complete ? 'Concluindo etapa…' : 'Salvando rascunho…'); const { data } = await api.patch(`/assessments/${cycle.id}/stages/${stage}`, { data: form[stage], complete, healthConsent: form.healthConsent }); setPayload((old) => ({ ...old, cycles: old.cycles.map((item) => item.id === data.id ? data : item) })); const key = { ANAMNESIS: 'anamnesis', BODY: 'bodyAssessment', STRENGTH: 'strengthTest', ENDURANCE: 'enduranceTest' }[stage]; setForm((old) => ({ ...old, [stage]: data[key] || {} })); setDirtyStages((old) => ({ ...old, [stage]: false })); setMessage(complete ? 'Etapa concluída com sucesso.' : 'Rascunho salvo com sucesso.'); if (complete) { const next = stages.find(([candidate]) => data.stageStatuses?.[candidate] !== 'COMPLETED'); if (next) { setOpen(next[0]); window.setTimeout(() => stagePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) } } } catch (error) { setMessage(error.response?.data?.error || 'Não foi possível salvar. Verifique os campos e tente novamente.') } finally { setBusy(false) } }
-  async function photo(view, file) { if (!file) return; const body = new FormData(); body.append('photo', file); try { setBusy(true); await api.post(`/assessments/${cycle.id}/photos/${view}`, body); await load(); setMessage('Foto enviada com segurança.') } catch (error) { setMessage(error.response?.data?.error || 'Não foi possível enviar a foto.') } finally { setBusy(false) } }
+  async function photo(view, file) { if (!file) return; try { setBusy(true); setMessage('Preparando e enviando a foto…'); const prepared = await prepareAssessmentPhoto(file); const body = new FormData(); body.append('photo', prepared); await api.post(`/assessments/${cycle.id}/photos/${view}`, body); await load(); setMessage('Foto anexada e salva com segurança. Ela continuará aqui quando você voltar.') } catch (error) { setMessage(error.response?.data?.error || error.message || 'Não foi possível enviar a foto.') } finally { setBusy(false) } }
   if (!cycle) return <div className="assessment-state">Carregando avaliação...</div>
   if (mode === 'reassessment' && !cycle.sequence) return <div className="assessment-state"><h2>Reavaliação</h2><p>Nenhuma reavaliação foi liberada para você ainda.</p></div>
   return <section className="assessments-page">
@@ -89,7 +140,7 @@ function PosturalPhotos({ cycle, busy, photo, onPreview }) {
     const existing = cycle.photos.find((item) => item.view === guide.key)
     return <article className="photo-guide-card" key={guide.key}>
       <button type="button" className="photo-guide-preview" onClick={() => onPreview(guide)} aria-label={`Ampliar demonstração de ${guide.label}`}><img src={guide.image} alt={`Demonstração de ${guide.label}`} loading="lazy" /><span>Ampliar</span></button>
-      <div className="photo-guide-content"><strong>{guide.label}</strong><p>{guide.instructions}</p><small>{guide.purpose}</small><label className={`photo-upload ${!canUpload ? 'disabled' : ''}`}><span>{existing ? 'Foto recebida · trocar' : 'Selecionar sua foto'}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={!canUpload} onChange={(event) => photo(guide.key, event.target.files[0])} /></label></div>
+      <div className="photo-guide-content"><strong>{guide.label}</strong><p>{guide.instructions}</p><small>{guide.purpose}</small><SavedPhoto photo={existing} /><label className={`photo-upload ${!canUpload ? 'disabled' : ''}`}><span>{busy ? 'Enviando foto…' : existing ? 'Trocar foto salva' : 'Selecionar sua foto'}</span><input type="file" accept="image/*,.heic,.heif" disabled={!canUpload} onChange={(event) => { const file = event.target.files[0]; event.target.value = ''; photo(guide.key, file) }} /></label></div>
     </article>
   })}</div></div>
 }
