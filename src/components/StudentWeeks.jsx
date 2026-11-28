@@ -110,7 +110,7 @@ export default function StudentWeeks({ studentId }) {
   const filledExercises = exercises.filter((exercise) => [exercise.exerciseName, exercise.trainingType, exercise.weight, exercise.reps, exercise.notes].some((value) => value?.trim()))
   const milestonePoints = weeks[0]?.packageType === 'SEMIANNUAL' ? 50 : 100
   const canComplete = filledExercises.length > 0 && filledExercises.every((exercise) =>
-    exercise.exerciseName?.trim() && exercise.trainingType?.trim() && exercise.weight?.trim() && exercise.reps?.trim()
+    exercise.exerciseName?.trim() && exercise.weight?.trim() && exercise.reps?.trim()
   )
 
   if (loading && weeks.length === 0) return <div className="loading">Carregando semanas...</div>

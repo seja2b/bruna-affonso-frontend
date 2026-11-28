@@ -5,6 +5,9 @@ import fs from 'node:fs'
 const assessments = fs.readFileSync(new URL('../src/pages/student/StudentAssessments.jsx', import.meta.url), 'utf8')
 const styles = fs.readFileSync(new URL('../src/pages/student/StudentAssessments.css', import.meta.url), 'utf8')
 const shell = fs.readFileSync(new URL('../src/components/student/StudentShell.css', import.meta.url), 'utf8')
+const weeks = fs.readFileSync(new URL('../src/components/StudentWeeks.jsx', import.meta.url), 'utf8')
+const videoStyles = fs.readFileSync(new URL('../src/components/StudentVideos.css', import.meta.url), 'utf8')
+const profile = fs.readFileSync(new URL('../src/pages/student/StudentProfile.jsx', import.meta.url), 'utf8')
 
 test('expanded assessment video is not artificially cropped on mobile', () => {
   assert.match(styles, /assessment-video-lightbox-card \.assessment-video-expanded iframe\{inset:0;width:100%;height:100%;transform:none\}/)
@@ -31,4 +34,18 @@ test('student photos accept phone formats and remain visibly saved', () => {
   assert.match(assessments, /responseType: 'blob'/)
   assert.match(assessments, /Foto anexada e salva com segurança/)
   assert.match(styles, /\.saved-photo/)
+})
+
+test('week completion is not blocked by a field absent from the form', () => {
+  const completionRule = weeks.match(/const canComplete =[\s\S]*?\n\s*\)/)?.[0] || ''
+  assert.doesNotMatch(completionRule, /trainingType/)
+  assert.match(completionRule, /exerciseName/)
+  assert.match(completionRule, /weight/)
+  assert.match(completionRule, /reps/)
+})
+
+test('profile photos support phone formats and mobile videos use a vertical player', () => {
+  assert.match(profile, /accept="image\/\*,\.heic,\.heif"/)
+  assert.match(profile, /prepareImageFile/)
+  assert.match(videoStyles, /\.student-video-player\{width:100%;aspect-ratio:9\/16/)
 })

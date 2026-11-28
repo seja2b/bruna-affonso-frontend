@@ -5,6 +5,7 @@ import './StudentAssessments.css'
 import StrengthResults, { ExerciseResult, StrengthExplanation } from '../../components/StrengthResults'
 import { strengthExercises as exercises, previousCycle, resistanceResults } from '../../utils/strengthResults'
 import { assessmentPhotoGuides as photoGuides } from '../../utils/assessmentPhotos'
+import { prepareImageFile } from '../../utils/imageFiles'
 
 const stages = [
   ['ANAMNESIS', 'Anamnese', 'Histórico de saúde, rotina e objetivos'], ['BODY', 'Avaliação Antropométrica', 'Medidas para acompanhar sua evolução'],
@@ -15,37 +16,8 @@ const stages = [
 const statusLabel = { PENDING: 'Pendente', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída' }
 
 const assessmentPhotoMaxBytes = 12 * 1024 * 1024
-const browserReadyPhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
-
-async function photoAsJpeg(file) {
-  const source = URL.createObjectURL(file)
-  try {
-    const image = await new Promise((resolve, reject) => {
-      const element = new Image()
-      element.onload = () => resolve(element)
-      element.onerror = () => reject(new Error('Não foi possível abrir esta foto. No iPhone, escolha uma imagem em formato mais compatível.'))
-      element.src = source
-    })
-    const largestSide = Math.max(image.naturalWidth, image.naturalHeight)
-    const scale = Math.min(1, 2200 / largestSide)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
-    if (!blob) throw new Error('Não foi possível preparar esta foto para o envio.')
-    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'avaliacao'}.jpg`, { type: 'image/jpeg', lastModified: Date.now() })
-  } finally {
-    URL.revokeObjectURL(source)
-  }
-}
-
 async function prepareAssessmentPhoto(file) {
-  if (!file?.type?.startsWith('image/') && !/\.(heic|heif)$/i.test(file?.name || '')) throw new Error('Selecione uma foto válida.')
-  const needsConversion = !browserReadyPhotoTypes.has(file.type) || file.size > 7 * 1024 * 1024
-  const prepared = needsConversion ? await photoAsJpeg(file) : file
-  if (prepared.size > assessmentPhotoMaxBytes) throw new Error('A foto ficou muito grande. Escolha outra imagem ou reduza o tamanho antes de enviar.')
-  return prepared
+  return prepareImageFile(file, { maxBytes: assessmentPhotoMaxBytes, conversionThreshold: 7 * 1024 * 1024, maxDimension: 2200, quality: .88 })
 }
 
 function SavedPhoto({ photo }) {

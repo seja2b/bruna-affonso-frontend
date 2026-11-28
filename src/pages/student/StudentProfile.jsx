@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import api from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { prepareImageFile } from '../../utils/imageFiles'
 import './StudentProfile.css'
 
 function normalizePhone(value) {
@@ -37,23 +38,23 @@ export default function StudentProfile() {
     }
   }
 
-  function handlePhotoFile(event) {
+  async function handlePhotoFile(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
-
-    if (!file.type.startsWith('image/')) {
-      setFeedback({ type: 'error', message: 'Selecione um arquivo de imagem.' })
-      return
+    try {
+      setFeedback({ type: 'success', message: 'Preparando sua foto…' })
+      const prepared = await prepareImageFile(file, { maxBytes: 3 * 1024 * 1024, conversionThreshold: 2 * 1024 * 1024, maxDimension: 1200, quality: .86 })
+      const reader = new FileReader()
+      reader.onload = () => {
+        setForm((current) => ({ ...current, profilePhoto: String(reader.result || '') }))
+        setFeedback({ type: 'success', message: 'Foto pronta. Clique em Salvar alterações para confirmar.' })
+      }
+      reader.onerror = () => setFeedback({ type: 'error', message: 'Não foi possível ler esta foto.' })
+      reader.readAsDataURL(prepared)
+    } catch (error) {
+      setFeedback({ type: 'error', message: error.message || 'Não foi possível preparar esta foto.' })
     }
-
-    if (file.size > 3 * 1024 * 1024) {
-      setFeedback({ type: 'error', message: 'A foto deve ter no máximo 3 MB.' })
-      return
-    }
-
-    const reader = new FileReader()
-    reader.onload = () => setForm((current) => ({ ...current, profilePhoto: String(reader.result || '') }))
-    reader.readAsDataURL(file)
   }
 
   const initials = user?.name?.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'A'
@@ -82,7 +83,7 @@ export default function StudentProfile() {
           </div>
           <label className="profile-photo-button">
             Escolher foto
-            <input type="file" accept="image/*" onChange={handlePhotoFile} />
+            <input type="file" accept="image/*,.heic,.heif" onChange={handlePhotoFile} />
           </label>
           {form.profilePhoto && <button type="button" className="profile-photo-remove" onClick={() => setForm((current) => ({ ...current, profilePhoto: '' }))}>Remover foto</button>}
         </aside>
