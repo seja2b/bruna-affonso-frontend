@@ -17,6 +17,7 @@ export default function AdminStudentDetail() {
   const [assessmentData, setAssessmentData] = useState({ cycles: [] })
   const [settings, setSettings] = useState({})
   const [trackingWeeks, setTrackingWeeks] = useState([])
+  const [resetting, setResetting] = useState(false)
 
   useEffect(() => {
     async function loadStudent() {
@@ -53,6 +54,20 @@ export default function AdminStudentDetail() {
     ? Math.round((student.metrics.completedWeeks / student.metrics.totalWeeks) * 100)
     : 0
 
+  async function resetStudentData() {
+    const confirmed = window.confirm(`Reiniciar todos os dados de ${student.name}? O cadastro e a senha serão preservados.`)
+    if (!confirmed) return
+
+    try {
+      setResetting(true)
+      await api.post(`/admin/students/${student.id}/reset-data`, { confirmEmail: student.email })
+      window.location.reload()
+    } catch (err) {
+      setError(err.response?.data?.error || 'Não foi possível reiniciar os dados desta aluna.')
+      setResetting(false)
+    }
+  }
+
   return (
     <section className="admin-student-detail">
       <button className="detail-back" onClick={() => navigate('/admin/alunos')}>← Voltar para alunos</button>
@@ -67,6 +82,9 @@ export default function AdminStudentDetail() {
           <p>{student.email}</p>
           <small>{student.phone || 'Telefone não informado'} · cadastro em {new Date(student.createdAt).toLocaleDateString('pt-BR')}</small>
         </div>
+        <button className="detail-reset-button" onClick={resetStudentData} disabled={resetting}>
+          {resetting ? 'Reiniciando...' : 'Reiniciar dados de teste'}
+        </button>
       </div>
 
       <div className="detail-metrics-grid">
