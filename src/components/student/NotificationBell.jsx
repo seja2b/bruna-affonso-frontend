@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import api from '../../services/api'
 import './NotificationBell.css'
 import './NotificationArrival.css'
@@ -20,7 +21,17 @@ function BellIcon() {
   )
 }
 
+const notificationDestinations = {
+  TEACHER_FEEDBACK: '/aluno/acompanhamento',
+  QUESTION_ANSWERED: '/aluno/perguntas',
+  WEEK_RELEASED: '/aluno/treinos',
+  WEEK_RELEASED_MANUAL: '/aluno/treinos',
+  WEEK_COMPLETED: '/aluno/acompanhamento',
+  VIDEO_CLASS_PUBLISHED: '/aluno/videos'
+}
+
 export default function NotificationBell() {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -79,6 +90,13 @@ export default function NotificationBell() {
     }
   }
 
+  async function openNotification(notification) {
+    await markRead(notification)
+    setOpen(false)
+    setArrival(null)
+    navigate(notificationDestinations[notification.type] || '/aluno')
+  }
+
   async function markAllRead() {
     if (unreadCount === 0) return
     try {
@@ -97,7 +115,7 @@ export default function NotificationBell() {
         {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
 
-      {arrival && !open && <div className="notification-arrival" role="status" aria-live="polite"><strong>{arrival.title}</strong><span>{arrival.message}</span><button type="button" onClick={() => { setOpen(true); setArrival(null) }}>Ver notificação</button></div>}
+      {arrival && !open && <div className="notification-arrival" role="status" aria-live="polite"><strong>{arrival.title}</strong><span>{arrival.message}</span><button type="button" onClick={() => openNotification(arrival)}>Abrir conteúdo</button></div>}
 
       {open && (
         <div className="notification-panel">
@@ -115,7 +133,7 @@ export default function NotificationBell() {
           ) : (
             <div className="notification-list">
               {items.slice(0, 12).map((notification) => (
-                <button key={notification.id} className={`notification-item ${notification.isRead ? 'read' : 'unread'}`} onClick={() => markRead(notification)}>
+                <button key={notification.id} className={`notification-item ${notification.isRead ? 'read' : 'unread'}`} onClick={() => openNotification(notification)}>
                   <span className="notification-dot" />
                   <span className="notification-copy">
                     <strong>{notification.title}</strong>
