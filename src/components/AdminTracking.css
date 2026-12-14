@@ -374,6 +374,22 @@
   cursor: not-allowed;
 }
 
+.admin-note-feedback {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+  padding: 13px 14px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.admin-note-feedback strong,
+.admin-note-feedback span { display: block; }
+.admin-note-feedback.success { border-color: #bbf7d0; background: #ecfdf5; color: #047857; }
+.admin-note-feedback.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+
 .admin-note-preview {
   background: white;
   border-left: 3px solid #4caf50;

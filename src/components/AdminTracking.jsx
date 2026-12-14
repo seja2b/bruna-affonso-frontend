@@ -73,6 +73,7 @@ export default function AdminTracking() {
   const [saving, setSaving] = useState(false)
   const [releasing, setReleasing] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [noteFeedback, setNoteFeedback] = useState(null)
 
   useEffect(() => { fetchStudents() }, [])
 
@@ -102,6 +103,7 @@ export default function AdminTracking() {
     setWeekData(null)
     setAdminNote('')
     setFeedback('')
+    setNoteFeedback(null)
     if (updateUrl) setSearchParams({ student: studentId })
 
     try {
@@ -116,6 +118,7 @@ export default function AdminTracking() {
   async function handleWeekSelect(weekId) {
     setSelectedWeek(weekId)
     setFeedback('')
+    setNoteFeedback(null)
     try {
       const response = await api.get(`/tracking/admin/week/${weekId}`)
       setWeekData(response.data)
@@ -128,15 +131,20 @@ export default function AdminTracking() {
 
   async function handleSaveAdminNote() {
     if (!selectedWeek) return
+    if (!adminNote.trim()) {
+      setNoteFeedback({ type: 'error', message: 'Escreva uma observação antes de enviar.' })
+      return
+    }
     setSaving(true)
-    setFeedback('')
+    setNoteFeedback(null)
     try {
-      await api.put(`/tracking/week/${selectedWeek}/observation`, { teacherNote: adminNote })
-      setFeedback('Observação salva com sucesso.')
-      await handleWeekSelect(selectedWeek)
+      const { data } = await api.put(`/tracking/week/${selectedWeek}/observation`, { teacherNote: adminNote.trim() })
+      setAdminNote(data.observation?.teacherNote || adminNote.trim())
+      setWeekData((current) => current ? { ...current, observation: data.observation } : current)
+      setNoteFeedback({ type: 'success', message: data.message || 'Observação salva e enviada para a aluna. Ela recebeu uma notificação.' })
     } catch (error) {
       console.error('Erro ao salvar observação', error)
-      setFeedback('Não foi possível salvar a observação.')
+      setNoteFeedback({ type: 'error', message: error.response?.data?.error || 'Não foi possível salvar nem enviar a observação. Tente novamente.' })
     } finally {
       setSaving(false)
     }
@@ -248,7 +256,8 @@ export default function AdminTracking() {
                 <h4>Observação da professora</h4>
                 <textarea className="admin-note-textarea" placeholder="Comente sobre execução, carga, evolução, ajustes e orientação para a próxima semana..." value={adminNote} onChange={(e) => setAdminNote(e.target.value)} rows="6" />
                 <div className="char-count">{adminNote.length} caracteres</div>
-                <button className="btn-salvar-nota" onClick={handleSaveAdminNote} disabled={saving}>{saving ? 'Salvando...' : 'Salvar observação'}</button>
+                <button className="btn-salvar-nota" onClick={handleSaveAdminNote} disabled={saving}>{saving ? 'Salvando e enviando...' : 'Salvar e enviar para a aluna'}</button>
+                {noteFeedback && <div className={`admin-note-feedback ${noteFeedback.type}`} role={noteFeedback.type === 'error' ? 'alert' : 'status'} aria-live="polite"><strong>{noteFeedback.type === 'success' ? 'Enviado com sucesso' : 'Envio não concluído'}</strong><span>{noteFeedback.message}</span></div>}
               </div>
             </div>
           )}

@@ -32,10 +32,10 @@ export default function AdminQuestions() {
     try {
       setSaving(true)
       setFeedback(null)
-      await api.post(`/admin/questions/${questionId}/answer`, { text })
+      const { data } = await api.post(`/admin/questions/${questionId}/answer`, { text })
       setAnsweringId(null)
       setAnswerText('')
-      setFeedback({ type: 'success', message: 'Resposta enviada. O aluno foi notificado.' })
+      setFeedback({ type: 'success', message: data.message || 'Resposta salva e enviada. A aluna recebeu uma notificação.' })
       await fetchQuestions()
     } catch (error) {
       setFeedback({ type: 'error', message: error.response?.data?.error || 'Não foi possível enviar a resposta.' })
@@ -53,7 +53,7 @@ export default function AdminQuestions() {
   return (
     <section className="admin-questions">
       <div className="questions-header"><div><span className="admin-eyebrow">Atendimento</span><h2>Perguntas dos alunos</h2><p>Responda dúvidas e acompanhe o histórico de atendimento.</p></div></div>
-      {feedback && <div className={`question-feedback ${feedback.type}`}>{feedback.message}</div>}
+      {feedback && <div className={`question-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'} aria-live="polite"><strong>{feedback.type === 'success' ? 'Envio confirmado' : 'Envio não concluído'}</strong><span>{feedback.message}</span></div>}
 
       <div className="questions-tabs">
         <button className={`tab-btn ${activeTab === 'pending' ? 'active' : ''}`} onClick={() => setActiveTab('pending')}>Pendentes ({pending.length})</button>

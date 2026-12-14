@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import api from '../../services/api'
 import './NotificationBell.css'
+import './NotificationArrival.css'
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
@@ -25,15 +26,40 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [arrival, setArrival] = useState(null)
+  const knownIds = useRef(new Set())
+  const initialized = useRef(false)
 
-  useEffect(() => { loadNotifications() }, [])
+  useEffect(() => {
+    loadNotifications()
+    const interval = window.setInterval(() => loadNotifications(true), 30000)
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') loadNotifications(true) }
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    window.addEventListener('focus', refreshWhenVisible)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+      window.removeEventListener('focus', refreshWhenVisible)
+    }
+  }, [])
 
-  async function loadNotifications() {
+  useEffect(() => {
+    if (!arrival) return undefined
+    const timeout = window.setTimeout(() => setArrival(null), 9000)
+    return () => window.clearTimeout(timeout)
+  }, [arrival])
+
+  async function loadNotifications(silent = false) {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       setError('')
       const response = await api.get('/notifications')
-      setItems(response.data?.notifications || [])
+      const notifications = response.data?.notifications || []
+      const newestUnread = notifications.find((notification) => !notification.isRead && !knownIds.current.has(notification.id))
+      if (newestUnread && (!initialized.current || knownIds.current.size > 0)) setArrival(newestUnread)
+      knownIds.current = new Set(notifications.map((notification) => notification.id))
+      initialized.current = true
+      setItems(notifications)
       setUnreadCount(response.data?.unreadCount || 0)
     } catch (err) {
       setError('Não foi possível carregar as notificações.')
@@ -70,6 +96,8 @@ export default function NotificationBell() {
         <BellIcon />
         {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
+
+      {arrival && !open && <div className="notification-arrival" role="status" aria-live="polite"><strong>{arrival.title}</strong><span>{arrival.message}</span><button type="button" onClick={() => { setOpen(true); setArrival(null) }}>Ver notificação</button></div>}
 
       {open && (
         <div className="notification-panel">
