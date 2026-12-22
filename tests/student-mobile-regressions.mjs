@@ -9,6 +9,12 @@ const shell = fs.readFileSync(new URL('../src/components/student/StudentShell.cs
 const weeks = fs.readFileSync(new URL('../src/components/StudentWeeks.jsx', import.meta.url), 'utf8')
 const videoStyles = fs.readFileSync(new URL('../src/components/StudentVideos.css', import.meta.url), 'utf8')
 const profile = fs.readFileSync(new URL('../src/pages/student/StudentProfile.jsx', import.meta.url), 'utf8')
+const loginStyles = fs.readFileSync(new URL('../src/pages/Login.css', import.meta.url), 'utf8')
+
+test('mobile login card stays inside the viewport', () => {
+  assert.match(loginStyles, /\.login-container \{[\s\S]*?max-width: 100%;[\s\S]*?box-sizing: border-box;/)
+  assert.match(loginStyles, /@media \(max-width: 520px\)[\s\S]*?\.login-container \{ width: 100%; max-width: 100%;/)
+})
 
 test('expanded assessment video is not artificially cropped on mobile', () => {
   assert.match(styles, /assessment-video-lightbox-card \.assessment-video-expanded iframe\{inset:0;width:100%;height:100%;transform:none\}/)

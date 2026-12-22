@@ -88,6 +88,8 @@
 
 .login-form-panel {
   position: relative;
+  min-width: 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -116,6 +118,9 @@
 
 .login-container {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   isolation: isolate;
   width: min(470px, 100%);
   padding: 38px 38px 30px;
@@ -415,7 +420,7 @@
 
 @media (max-width: 520px) {
   .login-form-panel { align-items: center; padding: 16px 12px; background-position: 58% center; }
-  .login-container { width: 100%; padding: 26px 20px 22px; border-radius: 22px; background: rgba(255,255,255,.92); }
+  .login-container { width: 100%; max-width: 100%; padding: 26px 20px 22px; border-radius: 22px; background: rgba(255,255,255,.92); overflow-wrap: anywhere; }
   .login-container::before { border-radius: 23px; }
   .login-heading h2 { font-size: 29px; }
   .login-support-row { align-items: flex-start; flex-direction: column; gap: 8px; }
