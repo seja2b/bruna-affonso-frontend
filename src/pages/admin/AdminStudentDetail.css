@@ -3,3 +3,6 @@
 .detail-assessment-data{grid-column:1/-1;border-top:1px solid var(--border);padding-top:10px}.detail-assessment-data summary{cursor:pointer;font-weight:700;color:var(--primary)}.detail-assessment-data>div{margin-top:12px}.detail-assessment-data pre{white-space:pre-wrap;background:#f8f9fd;padding:10px;border-radius:8px;font-size:12px;max-height:240px;overflow:auto}
 
 .detail-assessment-data > details, .detail-assessment-data > section {margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:12px;min-width:0}.detail-assessment-data .aa-readable-data{min-width:0}.detail-assessment-data .aa-answer{overflow-wrap:anywhere}.detail-assessment-data .aa-empty-data h4{margin:0 0 8px}.detail-assessment-data .aa-empty-data p{margin:0;color:var(--muted)}
+
+
+.detail-assessment-cycle button:disabled{opacity:.65;cursor:wait}.detail-pdf-status{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--muted)}.detail-pdf-status.error{color:#b42318}.detail-pdf-status a{color:var(--primary);font-weight:700;text-decoration:underline}

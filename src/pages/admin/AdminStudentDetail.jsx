@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import api from '../../services/api'
 import { generateAssessmentPdf } from '../../utils/assessmentPdf'
+import { clickPdfDownload } from '../../utils/pdfDownload'
 import { Data, stageNames } from './AdminAssessments'
 import './AdminStudentDetail.css'
 import StrengthResults from '../../components/StrengthResults'
@@ -18,6 +19,20 @@ export default function AdminStudentDetail() {
   const [settings, setSettings] = useState({})
   const [trackingWeeks, setTrackingWeeks] = useState([])
   const [resetting, setResetting] = useState(false)
+  const [pdfStatus, setPdfStatus] = useState(null)
+  const pdfJob = useRef(null)
+  const pdfUrl = useRef(null)
+
+  // Keep the generated PDF available for a direct tap on mobile, without
+  // leaving private Blob URLs alive when the user opens another profile.
+  useEffect(() => {
+    setPdfStatus(null)
+    return () => {
+      pdfJob.current = null
+      if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
+      pdfUrl.current = null
+    }
+  }, [id])
 
   useEffect(() => {
     async function loadStudent() {
@@ -53,6 +68,40 @@ export default function AdminStudentDetail() {
   const progress = student.metrics.totalWeeks
     ? Math.round((student.metrics.completedWeeks / student.metrics.totalWeeks) * 100)
     : 0
+
+  async function exportAssessment(cycle) {
+    if (pdfJob.current) return
+    const job = {}
+    pdfJob.current = job
+    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
+    pdfUrl.current = null
+    setPdfStatus({ cycleId: cycle.id, busy: true, message: 'Preparando PDF...' })
+    try {
+      const report = await generateAssessmentPdf({
+        cycle, previous: previousCycle(assessmentData.cycles, cycle), student, settings,
+        professional: true, weeks: trackingWeeks,
+        onProgress: ({ processedPhotos, totalPhotos }) => {
+          if (pdfJob.current === job) setPdfStatus({ cycleId: cycle.id, busy: true, message: `Preparando fotos (${processedPhotos}/${totalPhotos})...` })
+        }
+      })
+      if (pdfJob.current !== job) return
+      const url = URL.createObjectURL(report.blob)
+      pdfUrl.current = url
+      setPdfStatus({
+        cycleId: cycle.id, busy: false, url, filename: report.filename,
+        message: report.unavailablePhotos.length
+          ? `PDF pronto. ${report.unavailablePhotos.length} foto(s) indisponível(is); o relatório indica quais.`
+          : 'PDF pronto. Se o download não começou, toque em Baixar PDF.'
+      })
+      // Some mobile browsers block async downloads. The visible link below
+      // provides a second, explicit user gesture and retains the same PDF.
+      try { clickPdfDownload(url, report.filename) } catch { /* manual download remains available */ }
+    } catch {
+      if (pdfJob.current === job) setPdfStatus({ cycleId: cycle.id, busy: false, error: true, message: 'Não foi possível gerar o PDF. Tente novamente.' })
+    } finally {
+      if (pdfJob.current === job) pdfJob.current = null
+    }
+  }
 
   async function resetStudentData() {
     const confirmed = window.confirm(`Reiniciar todos os dados de ${student.name}? O cadastro e a senha serão preservados.`)
@@ -102,7 +151,11 @@ export default function AdminStudentDetail() {
           <article className="detail-assessment-cycle" key={cycle.id}>
             <div><strong>{cycle.sequence ? `Reavaliação ${cycle.sequence}` : 'Avaliação inicial'}</strong><small>{cycle.progress}% concluído · {cycle.status === 'COMPLETED' ? 'Finalizada' : `${cycle.daysRemaining} dias restantes`}</small></div>
             <div className="detail-assessment-stages">{Object.entries(cycle.stageStatuses).map(([stage, status]) => <span key={stage}>{stageNames[stage] || stage}: {status === 'COMPLETED' ? 'Concluída' : status === 'IN_PROGRESS' ? 'Em andamento' : 'Pendente'}</span>)}</div>
-            <button onClick={() => generateAssessmentPdf({ cycle, previous: previousCycle(assessmentData.cycles, cycle), student, settings, professional: true, weeks: trackingWeeks })}>Gerar PDF profissional</button>
+            <button type="button" disabled={Boolean(pdfStatus?.busy)} onClick={() => exportAssessment(cycle)}>{pdfStatus?.busy && pdfStatus.cycleId === cycle.id ? 'Gerando PDF...' : 'Gerar PDF profissional'}</button>
+            {pdfStatus?.cycleId === cycle.id && <div className={`detail-pdf-status${pdfStatus.error ? ' error' : ''}`} role={pdfStatus.error ? 'alert' : 'status'} aria-live="polite">
+              <span>{pdfStatus.message}</span>
+              {pdfStatus.url && <a href={pdfStatus.url} download={pdfStatus.filename}>Baixar PDF</a>}
+            </div>}
             <details className="detail-assessment-data">
               <summary>Ver todos os dados deste ciclo</summary>
               <Data title="Anamnese" data={cycle.anamnesis} />
@@ -173,3 +226,4 @@ export default function AdminStudentDetail() {
 function Metric({ label, value }) {
   return <div className="detail-metric"><span>{label}</span><strong>{value}</strong></div>
 }
+
