@@ -7,16 +7,20 @@ export default function AssessmentWelcomeModal({ user }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(!user?.assessmentIntroSeenAt)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
   if (!open) return null
 
   async function finish(goToAssessment) {
     try {
       setBusy(true)
-      await api.patch('/assessments/introduction-seen')
+      setError('')
+      await api.patch('/assessments/introduction-seen', {}, { timeout: 15000 })
       setOpen(false)
       if (goToAssessment) navigate('/aluno/avaliacao')
-    } catch (error) {
+    } catch {
+      // A failed metadata write must not trap the student behind the welcome dialog.
+      setError('Não foi possível salvar sua preferência agora. Você pode continuar normalmente.')
       setBusy(false)
     }
   }
@@ -32,6 +36,7 @@ export default function AssessmentWelcomeModal({ user }) {
           <strong>Você tem 7 dias para concluir.</strong>
           <span>As etapas ficam todas disponíveis e podem ser feitas na ordem que preferir. Seus rascunhos ficam salvos.</span>
         </div>
+        {error && <p role="alert">{error} <button type="button" onClick={() => setOpen(false)}>Continuar</button></p>}
         <div className="assessment-welcome-actions">
           <button type="button" disabled={busy} onClick={() => finish(false)}>Fazer depois</button>
           <button type="button" className="primary" disabled={busy} onClick={() => finish(true)}>{busy ? 'Abrindo…' : 'Sim, preencher avaliação'}</button>
@@ -40,3 +45,4 @@ export default function AssessmentWelcomeModal({ user }) {
     </div>
   )
 }
+

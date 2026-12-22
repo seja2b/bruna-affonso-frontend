@@ -33,15 +33,15 @@ export default function StudentDashboard({ user, token, onLogout }) {
 
   return (
     <>
-      <AssessmentWelcomeModal user={user} />
+      <AssessmentWelcomeModal key={user.id || user.studentId} user={user} />
       <Routes>
       <Route element={<StudentShell user={user} onLogout={onLogout} />}>
         <Route index element={<StudentHome user={user} />} />
         <Route path="treinos" element={<StudentWeeks studentId={user.studentId} token={token} />} />
         <Route path="semanas" element={<Navigate to="../treinos" replace />} />
         <Route path="acompanhamento" element={<StudentWeeklyTracking studentId={user.studentId} token={token} />} />
-        <Route path="avaliacao" element={<StudentAssessments />} />
-        <Route path="reavaliacao" element={<StudentAssessments mode="reassessment" />} />
+        <Route path="avaliacao" element={<StudentAssessments key={`${user.studentId}-initial`} />} />
+        <Route path="reavaliacao" element={<StudentAssessments key={`${user.studentId}-reassessment`} mode="reassessment" />} />
         <Route path="videos" element={<StudentVideos token={token} />} />
         <Route path="ebooks" element={<EbookLibrary />} />
         <Route path="perguntas" element={<StudentQuestions studentId={user.studentId} token={token} />} />
@@ -53,3 +53,4 @@ export default function StudentDashboard({ user, token, onLogout }) {
     </>
   )
 }
+

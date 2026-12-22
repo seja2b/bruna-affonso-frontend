@@ -11,7 +11,7 @@ const statusLabels={PENDING:'Pendente',IN_PROGRESS:'Em andamento',COMPLETED:'Con
 const valueLabels={YES:'Sim',NO:'Não',BIKE:'Bicicleta',TREADMILL:'Esteira',TREADMILL_5MIN:'Corrida na esteira - 5 minutos',WALKING_6MIN:'Caminhada - 6 minutos'}
 const safe = value => {
   if (value === null || value === undefined || value === '') return '-'
-  const text = typeof value === 'string' && Object.hasOwn(valueLabels, value) ? valueLabels[value] : String(value)
+  const text = typeof value === 'string' && Object.prototype.hasOwnProperty.call(valueLabels, value) ? valueLabels[value] : String(value)
   return text.normalize('NFC').replace(/→/g, ' -> ').replace(/[–—−]/g, '-')
     .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...')
     .replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[^\n\x20-\x7E\xA0-\xFF]/gu, '?')
@@ -80,7 +80,7 @@ async function embedPhoto(pdf, response, mime) {
 const officialBlue=rgb(1/255,50/255,200/255)
 const officialNavy=rgb(1/255,4/255,26/255)
 
-export async function generateAssessmentPdf({cycle,previous,student,professional=false,weeks=[],onProgress=()=>{}}){
+export async function generateAssessmentPdf({cycle,previous,student,professional=false,weeks=[],trackingAvailable=true,onProgress=()=>{}}){
   if (!cycle || typeof cycle !== 'object') throw new Error('Avaliação indisponível. Atualize a página e tente novamente.')
   const unavailablePhotos = []
   const totalPhotos = (Array.isArray(previous?.photos) ? previous.photos.length : 0) + (Array.isArray(cycle.photos) ? cycle.photos.length : 0)
@@ -147,6 +147,7 @@ export async function generateAssessmentPdf({cycle,previous,student,professional
     addPage()
     page.drawText('EVOLUÇÃO DE CARGAS',{x:44,y,size:18,font:bold,color:rgb(.09,.13,.23)});y-=22
     page.drawText('Maior carga registrada por exercício em cada semana do programa.',{x:44,y,size:9,font:regular,color:rgb(.44,.48,.55)});y-=27
+    if(!trackingAvailable){row('Acompanhamento','Evolução de cargas temporariamente indisponível. Gere novamente após atualizar os dados.');return}
     if(!trainings.length){page.drawRectangle({x:44,y:y-92,width:507,height:92,color:rgb(.97,.97,.99),borderColor:rgb(.88,.89,.93),borderWidth:1});page.drawText('Nenhuma carga semanal registrada para esta aluna.',{x:64,y:y-38,size:11,font:bold,color:rgb(.22,.25,.34)});page.drawText('Os gráficos aparecerão automaticamente quando houver cargas no acompanhamento.',{x:64,y:y-57,size:8.5,font:regular,color:rgb(.44,.48,.55)});y-=112;return}
     trainings.forEach(training=>{ensure(165);page.drawRectangle({x:44,y:y-3,width:4,height:18,color:officialBlue});page.drawText(`Treino ${String(training.trainingNumber).padStart(2,'0')} - ciclo de 6 semanas`,{x:56,y,size:12,font:bold,color:rgb(.15,.23,.42)});y-=25;training.exercises.forEach(drawEvolutionCard)})
   }

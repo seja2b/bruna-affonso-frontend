@@ -16,7 +16,10 @@ export default function AdminStudentDetail() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [assessmentData, setAssessmentData] = useState({ cycles: [] })
-  const [settings, setSettings] = useState({})
+  const [loadedId, setLoadedId] = useState(null)
+  const [retry, setRetry] = useState(0)
+  const [assessmentError, setAssessmentError] = useState(false)
+  const [trackingError, setTrackingError] = useState(false)
   const [trackingWeeks, setTrackingWeeks] = useState([])
   const [resetting, setResetting] = useState(false)
   const [pdfStatus, setPdfStatus] = useState(null)
@@ -32,38 +35,48 @@ export default function AdminStudentDetail() {
       if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
       pdfUrl.current = null
     }
-  }, [id])
+  }, [id, retry])
 
   useEffect(() => {
+    const controller = new AbortController()
+    let active = true
     async function loadStudent() {
       try {
         setLoading(true)
         setError('')
-        const response = await api.get(`/admin/students/${id}`)
+        setAssessmentError(false)
+        setTrackingError(false)
+        setAssessmentData({ cycles: [] })
+        setTrackingWeeks([])
+        setLoadedId(null)
+        const response = await api.get(`/admin/students/${id}`, { signal: controller.signal, timeout: 15000 })
+        if (!active) return
         setStudent(response.data)
         if (response.data.studentId) {
-          const [assessments, platformSettings, tracking] = await Promise.all([
-            api.get(`/admin/students/${response.data.studentId}/assessments`),
-            api.get('/admin/settings'),
-            api.get(`/tracking/admin/student/${response.data.studentId}/weeks`)
+          const [assessments, tracking] = await Promise.allSettled([
+            api.get(`/admin/students/${response.data.studentId}/assessments`, { signal: controller.signal, timeout: 15000 }),
+            api.get(`/tracking/admin/student/${response.data.studentId}/weeks`, { signal: controller.signal, timeout: 15000 })
           ])
-          setAssessmentData(assessments.data)
-          setSettings(platformSettings.data || {})
-          setTrackingWeeks(tracking.data || [])
+          if (!active) return
+          if (assessments.status === 'fulfilled' && Array.isArray(assessments.value.data?.cycles)) setAssessmentData(assessments.value.data)
+          else setAssessmentError(true)
+          if (tracking.status === 'fulfilled' && Array.isArray(tracking.value.data)) setTrackingWeeks(tracking.value.data)
+          else setTrackingError(true)
         }
       } catch (err) {
-        setError(err.response?.data?.error || 'Não foi possível carregar este aluno.')
+        if (active) setError(err.response?.data?.error || 'Não foi possível carregar este aluno.')
       } finally {
-        setLoading(false)
+        if (active) { setLoadedId(id); setLoading(false) }
       }
     }
     loadStudent()
-  }, [id])
+    return () => { active = false; controller.abort() }
+  }, [id, retry])
 
   const recentWeeks = useMemo(() => student?.weeks?.filter((week) => week.isReleased).slice(-6).reverse() || [], [student])
 
-  if (loading) return <div className="admin-detail-state">Carregando perfil do aluno...</div>
-  if (error || !student) return <div className="admin-detail-state error">{error || 'Aluno não encontrado.'}</div>
+  if (loading || loadedId !== id) return <div className="admin-detail-state">Carregando perfil do aluno...</div>
+  if (error || !student) return <div className="admin-detail-state error">{error || 'Aluno não encontrado.'} <button type="button" onClick={() => setRetry(value => value + 1)}>Tentar novamente</button></div>
 
   const progress = student.metrics.totalWeeks
     ? Math.round((student.metrics.completedWeeks / student.metrics.totalWeeks) * 100)
@@ -78,8 +91,8 @@ export default function AdminStudentDetail() {
     setPdfStatus({ cycleId: cycle.id, busy: true, message: 'Preparando PDF...' })
     try {
       const report = await generateAssessmentPdf({
-        cycle, previous: previousCycle(assessmentData.cycles, cycle), student, settings,
-        professional: true, weeks: trackingWeeks,
+        cycle, previous: previousCycle(assessmentData.cycles, cycle), student,
+        professional: true, weeks: trackingWeeks, trackingAvailable: !trackingError,
         onProgress: ({ processedPhotos, totalPhotos }) => {
           if (pdfJob.current === job) setPdfStatus({ cycleId: cycle.id, busy: true, message: `Preparando fotos (${processedPhotos}/${totalPhotos})...` })
         }
@@ -89,9 +102,12 @@ export default function AdminStudentDetail() {
       pdfUrl.current = url
       setPdfStatus({
         cycleId: cycle.id, busy: false, url, filename: report.filename,
-        message: report.unavailablePhotos.length
-          ? `PDF pronto. ${report.unavailablePhotos.length} foto(s) indisponível(is); o relatório indica quais.`
-          : 'PDF pronto. Se o download não começou, toque em Baixar PDF.'
+        message: [
+          'PDF pronto.',
+          report.unavailablePhotos.length ? `${report.unavailablePhotos.length} foto(s) indisponível(is); o relatório indica quais.` : '',
+          trackingError ? 'A evolução de cargas não pôde ser consultada.' : '',
+          'Se o download não começou, toque em Baixar PDF.'
+        ].filter(Boolean).join(' ')
       })
       // Some mobile browsers block async downloads. The visible link below
       // provides a second, explicit user gesture and retains the same PDF.
@@ -147,10 +163,11 @@ export default function AdminStudentDetail() {
 
       <section className="detail-card detail-assessments-overview">
         <div className="detail-card-heading"><h2>Avaliação e reavaliações</h2><span>{assessmentData.cycles.length} ciclos</span></div>
-        {assessmentData.cycles.length === 0 ? <p className="detail-empty">Nenhuma avaliação iniciada.</p> : assessmentData.cycles.map((cycle) => (
+        {trackingError && <div role="alert" className="detail-pdf-status error">Não foi possível carregar a evolução de cargas. <button type="button" disabled={pdfStatus?.busy} onClick={() => setRetry(value => value + 1)}>Tentar novamente</button></div>}
+        {assessmentError ? <div role="alert">Não foi possível carregar as avaliações. <button type="button" onClick={() => setRetry(value => value + 1)}>Tentar novamente</button></div> : assessmentData.cycles.length === 0 ? <p className="detail-empty">Nenhuma avaliação iniciada.</p> : assessmentData.cycles.map((cycle) => (
           <article className="detail-assessment-cycle" key={cycle.id}>
             <div><strong>{cycle.sequence ? `Reavaliação ${cycle.sequence}` : 'Avaliação inicial'}</strong><small>{cycle.progress}% concluído · {cycle.status === 'COMPLETED' ? 'Finalizada' : `${cycle.daysRemaining} dias restantes`}</small></div>
-            <div className="detail-assessment-stages">{Object.entries(cycle.stageStatuses).map(([stage, status]) => <span key={stage}>{stageNames[stage] || stage}: {status === 'COMPLETED' ? 'Concluída' : status === 'IN_PROGRESS' ? 'Em andamento' : 'Pendente'}</span>)}</div>
+            <div className="detail-assessment-stages">{Object.entries(cycle.stageStatuses || {}).map(([stage, status]) => <span key={stage}>{stageNames[stage] || stage}: {status === 'COMPLETED' ? 'Concluída' : status === 'IN_PROGRESS' ? 'Em andamento' : 'Pendente'}</span>)}</div>
             <button type="button" disabled={Boolean(pdfStatus?.busy)} onClick={() => exportAssessment(cycle)}>{pdfStatus?.busy && pdfStatus.cycleId === cycle.id ? 'Gerando PDF...' : 'Gerar PDF profissional'}</button>
             {pdfStatus?.cycleId === cycle.id && <div className={`detail-pdf-status${pdfStatus.error ? ' error' : ''}`} role={pdfStatus.error ? 'alert' : 'status'} aria-live="polite">
               <span>{pdfStatus.message}</span>

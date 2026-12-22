@@ -6,6 +6,7 @@ import StrengthResults, { ExerciseResult, StrengthExplanation } from '../../comp
 import { strengthExercises as exercises, previousCycle, resistanceResults } from '../../utils/strengthResults'
 import { assessmentPhotoGuides as photoGuides } from '../../utils/assessmentPhotos'
 import { prepareImageFile } from '../../utils/imageFiles'
+import { usePrivateAssessmentPhoto } from '../../utils/usePrivateAssessmentPhoto'
 
 const stages = [
   ['ANAMNESIS', 'Anamnese', 'Histórico de saúde, rotina e objetivos'], ['BODY', 'Avaliação Antropométrica', 'Medidas para acompanhar sua evolução'],
@@ -21,20 +22,14 @@ async function prepareAssessmentPhoto(file) {
 }
 
 function SavedPhoto({ photo }) {
-  const [src, setSrc] = useState('')
-  useEffect(() => {
-    if (!photo) return undefined
-    let objectUrl
-    let active = true
-    api.get(photo.url, { responseType: 'blob' }).then(({ data }) => {
-      if (!active) return
-      objectUrl = URL.createObjectURL(data)
-      setSrc(objectUrl)
-    }).catch(() => setSrc(''))
-    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [photo?.id, photo?.url])
+  const { src, error, retry } = usePrivateAssessmentPhoto(photo)
   if (!photo) return null
-  return <div className="saved-photo" aria-live="polite">{src ? <img src={src} alt="Foto anexada e salva" /> : <span>Foto salva ✓</span>}<strong>Foto anexada e salva</strong></div>
+  return <div className="saved-photo" aria-live="polite">
+    {src ? <img src={src} alt="Foto anexada e salva" /> : error
+      ? <span>Foto registrada; prévia indisponível. <button type="button" onClick={retry}>Tentar novamente</button></span>
+      : <span>Carregando foto salva…</span>}
+    <strong>Foto anexada e salva</strong>
+  </div>
 }
 
 function Video({ url }) {
@@ -69,35 +64,200 @@ function Video({ url }) {
 
 export default function StudentAssessments({ mode = 'assessment' }) {
   const { user } = useAuth()
-  const [payload, setPayload] = useState({ cycles: [], videos: [] }); const [programWeeks,setProgramWeeks]=useState([]); const [selected, setSelected] = useState(0); const [open, setOpen] = useState('ANAMNESIS'); const [form, setForm] = useState({}); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false)
+  const [payload, setPayload] = useState({ cycles: [], videos: [] })
+  const [programWeeks, setProgramWeeks] = useState([])
+  const [weeksError, setWeeksError] = useState(false)
+  const [selectedId, setSelectedId] = useState(null)
+  const [open, setOpen] = useState('ANAMNESIS')
+  const [form, setForm] = useState({})
+  const [message, setMessage] = useState('')
+  const [loadState, setLoadState] = useState('loading')
+  const [refreshError, setRefreshError] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
+  const [busy, setBusy] = useState(false)
   const [dirtyStages, setDirtyStages] = useState({})
   const [photoGuide, setPhotoGuide] = useState(null)
   const stagePanelRef = useRef(null)
-  const load = async () => { const [{ data },weeksResponse] = await Promise.all([api.get('/assessments'),mode==='reassessment'?api.get(`/tracking/student/${user.studentId}/weeks`):Promise.resolve({data:[]})]); setPayload(data);setProgramWeeks(weeksResponse.data||[]); const available = mode === 'reassessment' ? data.cycles.map((item, index) => item.sequence ? index : -1).filter((index) => index >= 0) : [0]; setSelected(available.at(-1) ?? 0) }
-  useEffect(() => { load().catch(() => setMessage('Não foi possível carregar sua avaliação.')) }, [mode, user.studentId])
-  const cycle = payload.cycles[selected]
+  const jobRef = useRef(null)
+  const readRef = useRef(null)
+
+  const normalizePayload = data => {
+    if (!Array.isArray(data?.cycles)) throw new Error('Resposta de avaliação inválida')
+    return { ...data, cycles: data.cycles.map(cycle => ({ ...cycle, photos: Array.isArray(cycle.photos) ? cycle.photos : [], stageStatuses: cycle.stageStatuses || {} })), videos: Array.isArray(data.videos) ? data.videos : [] }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const read = {}
+    readRef.current = read
+    setLoadState('loading')
+    api.get('/assessments', { signal: controller.signal, timeout: 15000 }).then(({ data }) => {
+      if (readRef.current !== read) return
+      setPayload(normalizePayload(data))
+      setRefreshError(false)
+      setLoadState('ready')
+    }).catch(() => { if (readRef.current === read) setLoadState('error') })
+    return () => {
+      controller.abort()
+      if (readRef.current === read) readRef.current = null
+      jobRef.current = null
+    }
+  }, [mode, user.studentId, retryCount])
+
+  // A tracking failure must not block the assessment itself.
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    setProgramWeeks([])
+    setWeeksError(false)
+    if (mode === 'reassessment') api.get(`/tracking/student/${user.studentId}/weeks`, { signal: controller.signal, timeout: 15000 })
+      .then(({ data }) => { if (active) setProgramWeeks(Array.isArray(data) ? data : []) })
+      .catch(() => { if (active) setWeeksError(true) })
+    return () => { active = false; controller.abort() }
+  }, [mode, user.studentId, retryCount])
+
+  const available = payload.cycles.filter(item => mode === 'reassessment' ? Boolean(item.sequence) : !item.sequence)
+  const cycle = available.find(item => item.id === selectedId) || available.at(-1)
   const videos = useMemo(() => Object.fromEntries(payload.videos.map((item) => [item.stage, item.youtubeUrl])), [payload.videos])
   const orientationVideo = videos.ANAMNESIS || Object.values(videos).find(Boolean) || ''
-  useEffect(() => { if (cycle) { setForm({ ANAMNESIS: cycle.anamnesis || {}, BODY: cycle.bodyAssessment || {}, STRENGTH: { ...(cycle.strengthTest || {}), ...resistanceResults(cycle) }, ENDURANCE: cycle.enduranceTest || {}, healthConsent: Boolean(cycle.healthConsentAt) }); setDirtyStages({}) } }, [cycle?.id])
+  useEffect(() => {
+    if (cycle) {
+      setSelectedId(cycle.id)
+      setForm({ ANAMNESIS: cycle.anamnesis || {}, BODY: cycle.bodyAssessment || {}, STRENGTH: { ...(cycle.strengthTest || {}), ...resistanceResults(cycle) }, ENDURANCE: cycle.enduranceTest || {}, healthConsent: Boolean(cycle.healthConsentAt) })
+      setDirtyStages({})
+    }
+  }, [cycle?.id])
   useEffect(() => { if (!message) return undefined; const timeout = window.setTimeout(() => setMessage(''), 6500); return () => window.clearTimeout(timeout) }, [message])
+  const unsaved = Object.values(dirtyStages).some(Boolean)
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = event => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
   const setField = (stage, key, value) => { setForm((old) => ({ ...old, [stage]: { ...(old[stage] || {}), [key]: value } })); setDirtyStages((old) => ({ ...old, [stage]: true })) }
+  const setConsent = value => { setForm(old => ({ ...old, healthConsent: value })); setDirtyStages(old => ({ ...old, ANAMNESIS: true })) }
+  function selectCycle(id) {
+    if (busy || id === cycle?.id) return
+    if (unsaved && !window.confirm('Há alterações não salvas. Deseja trocar de avaliação sem salvar?')) return
+    setSelectedId(id)
+    setOpen('ANAMNESIS')
+    setMessage('')
+  }
   const displayedCycle = dirtyStages.BODY || dirtyStages.STRENGTH ? { ...cycle, strengthTest: form.STRENGTH || {}, bodyAssessment: form.BODY || {}, strengthPreview: true } : cycle
-  async function save(stage, complete) { try { setBusy(true); setMessage(complete ? 'Concluindo etapa…' : 'Salvando rascunho…'); const { data } = await api.patch(`/assessments/${cycle.id}/stages/${stage}`, { data: form[stage], complete, healthConsent: form.healthConsent }); setPayload((old) => ({ ...old, cycles: old.cycles.map((item) => item.id === data.id ? data : item) })); const key = { ANAMNESIS: 'anamnesis', BODY: 'bodyAssessment', STRENGTH: 'strengthTest', ENDURANCE: 'enduranceTest' }[stage]; setForm((old) => ({ ...old, [stage]: data[key] || {} })); setDirtyStages((old) => ({ ...old, [stage]: false })); setMessage(complete ? 'Etapa concluída com sucesso.' : 'Rascunho salvo com sucesso.'); if (complete) { const next = stages.find(([candidate]) => data.stageStatuses?.[candidate] !== 'COMPLETED'); if (next) { setOpen(next[0]); window.setTimeout(() => stagePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) } } } catch (error) { setMessage(error.response?.data?.error || 'Não foi possível salvar. Verifique os campos e tente novamente.') } finally { setBusy(false) } }
-  async function photo(view, file) { if (!file) return; try { setBusy(true); setMessage('Preparando e enviando a foto…'); const prepared = await prepareAssessmentPhoto(file); const body = new FormData(); body.append('photo', prepared); await api.post(`/assessments/${cycle.id}/photos/${view}`, body); await load(); setMessage('Foto anexada e salva com segurança. Ela continuará aqui quando você voltar.') } catch (error) { setMessage(error.response?.data?.error || error.message || 'Não foi possível enviar a foto.') } finally { setBusy(false) } }
-  if (!cycle) return <div className="assessment-state">Carregando avaliação...</div>
-  if (mode === 'reassessment' && !cycle.sequence) return <div className="assessment-state"><h2>Reavaliação</h2><p>Nenhuma reavaliação foi liberada para você ainda.</p></div>
+  const editable = Boolean(cycle && cycle.status !== 'COMPLETED' && !cycle.expired)
+  function advance(data) {
+    const next = stages.find(([candidate]) => data.stageStatuses?.[candidate] !== 'COMPLETED')
+    if (next) {
+      setOpen(next[0])
+      window.setTimeout(() => stagePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+    }
+  }
+  function beginJob(requireEditable = true) {
+    if (jobRef.current || (requireEditable && !editable)) return null
+    const job = {}
+    jobRef.current = job
+    setBusy(true)
+    return job
+  }
+  function finishJob(job) {
+    if (jobRef.current === job) { jobRef.current = null; setBusy(false) }
+  }
+  function hasUnsavedBeforeCompletion(stage) {
+    return stages.every(([key]) => key === stage || cycle.stageStatuses?.[key] === 'COMPLETED') &&
+      Object.entries(dirtyStages).some(([key, dirty]) => key !== stage && dirty)
+  }
+  async function save(stage, complete) {
+    if (complete && hasUnsavedBeforeCompletion(stage)) {
+      setMessage('Salve as alterações das outras etapas antes de finalizar a avaliação.')
+      return
+    }
+    const job = beginJob()
+    if (!job) return
+    try {
+      setMessage(complete ? 'Concluindo etapa…' : 'Salvando rascunho…')
+      const { data } = await api.patch(`/assessments/${cycle.id}/stages/${stage}`, { data: form[stage] || {}, complete, healthConsent: Boolean(form.healthConsent) }, { timeout: 20000 })
+      if (jobRef.current !== job) return
+      setPayload(old => ({ ...old, cycles: old.cycles.map(item => item.id === data.id ? { ...data, photos: data.photos || [], stageStatuses: data.stageStatuses || {} } : item) }))
+      const key = { ANAMNESIS: 'anamnesis', BODY: 'bodyAssessment', STRENGTH: 'strengthTest', ENDURANCE: 'enduranceTest' }[stage]
+      setForm(old => ({ ...old, [stage]: stage === 'STRENGTH' ? { ...(data[key] || {}), ...resistanceResults(data) } : data[key] || {} }))
+      setDirtyStages(old => ({ ...old, [stage]: false }))
+      setMessage(complete ? 'Etapa concluída com sucesso.' : 'Rascunho salvo com sucesso.')
+      if (complete) advance(data)
+    } catch (error) {
+      if (jobRef.current === job) setMessage(error.response?.data?.error || 'Não foi possível confirmar o salvamento. Seus dados continuam no formulário; tente novamente.')
+    } finally { finishJob(job) }
+  }
+  async function photo(view, file) {
+    if (!file) return
+    const views = new Set([...(cycle.photos || []).map(item => item.view), view])
+    if (photoGuides.every(guide => views.has(guide.key)) && hasUnsavedBeforeCompletion('POSTURAL')) {
+      setMessage('Salve as alterações das outras etapas antes de finalizar a avaliação.')
+      return
+    }
+    const job = beginJob()
+    if (!job) return
+    try {
+      setMessage('Preparando e enviando a foto…')
+      const prepared = await prepareAssessmentPhoto(file)
+      if (jobRef.current !== job) return
+      const body = new FormData()
+      body.append('photo', prepared)
+      const { data: saved } = await api.post(`/assessments/${cycle.id}/photos/${view}`, body, { timeout: 60000 })
+      if (jobRef.current !== job) return
+      // The POST succeeded. Reflect the saved angle even if a later GET fails;
+      // never say the upload failed merely because refreshing failed.
+      const revision = saved.updatedAt || new Date().toISOString()
+      setPayload(old => ({ ...old, cycles: old.cycles.map(item => item.id !== cycle.id ? item : {
+        ...item, photos: [...(item.photos || []).filter(p => p.view !== view), { ...saved, view, updatedAt: revision, originalName: prepared.name, size: prepared.size }]
+      }) }))
+      try {
+        const { data } = await api.get('/assessments', { timeout: 15000 })
+        if (jobRef.current !== job) return
+        const normalized = normalizePayload(data)
+        setPayload(normalized)
+        setRefreshError(false)
+        setMessage('Foto anexada e salva com segurança. Ela continuará aqui quando você voltar.')
+        const updated = normalized.cycles.find(item => item.id === cycle.id)
+        if (updated?.stageStatuses?.POSTURAL === 'COMPLETED' && cycle.stageStatuses?.POSTURAL !== 'COMPLETED') advance(updated)
+      } catch {
+        if (jobRef.current === job) { setRefreshError(true); setMessage('Foto enviada. Não foi possível atualizar o progresso; tente atualizar os dados.') }
+      }
+    } catch (error) {
+      if (jobRef.current === job) setMessage(error.response?.data?.error || error.message || 'Não foi possível enviar a foto.')
+    } finally { finishJob(job) }
+  }
+  async function refreshProgress() {
+    const job = beginJob(false)
+    if (!job) return
+    try {
+      const { data } = await api.get('/assessments', { timeout: 15000 })
+      if (jobRef.current !== job) return
+      setPayload(normalizePayload(data))
+      setRefreshError(false)
+      setMessage('Dados atualizados.')
+    } catch { if (jobRef.current === job) setMessage('Não foi possível atualizar os dados. Tente novamente.') }
+    finally { finishJob(job) }
+  }
+  if (loadState === 'loading') return <div className="assessment-state" role="status">Carregando avaliação...</div>
+  if (loadState === 'error') return <div className="assessment-state" role="alert"><p>Não foi possível carregar sua avaliação.</p><button type="button" onClick={() => setRetryCount(value => value + 1)}>Tentar novamente</button></div>
+  if (!cycle) return <div className="assessment-state"><h2>{mode === 'reassessment' ? 'Reavaliação' : 'Avaliação inicial'}</h2><p>{mode === 'reassessment' ? 'Nenhuma reavaliação foi liberada para você ainda.' : 'Não encontramos sua avaliação. Tente atualizar.'}</p><button type="button" onClick={() => setRetryCount(value => value + 1)}>Atualizar</button></div>
   return <section className="assessments-page">
     <header className="assessment-hero"><div><span>Minha evolução</span><h2>{cycle.sequence ? `Reavaliação ${cycle.sequence}` : 'Avaliação inicial'}</h2><p>Faça as etapas na ordem que preferir. O prazo único é de 7 dias corridos.</p></div><div className="assessment-deadline"><strong>{cycle.progress}%</strong><span>{cycle.status === 'COMPLETED' ? 'Concluída' : `${cycle.daysRemaining} dias restantes`}</span></div></header>
     <section className="assessment-intro-video"><div className="assessment-video-copy"><span>Assista antes de começar</span><h3>Como realizar sua avaliação</h3><p>A Bruna explica neste vídeo como preencher as etapas e executar os testes corretamente.</p></div><Video url={orientationVideo} /></section>
-    {mode === 'reassessment' && payload.cycles.filter((item) => item.sequence).length > 1 && <div className="cycle-tabs">{payload.cycles.map((item, index) => item.sequence ? <button className={index === selected ? 'active' : ''} onClick={() => setSelected(index)} key={item.id}>{`Reavaliação ${item.sequence}`}</button> : null)}</div>}
-    {mode === 'reassessment' && <aside className="reassessment-workout"><strong>Treino 01 da evolução</strong><span>{programWeeks.filter(item=>(item.trainingNumber||1)===1&&item.isCompleted).length} de 6 semanas concluídas</span><p>O primeiro treino permanece visível como referência durante esta reavaliação.</p></aside>}
+    {mode === 'reassessment' && payload.cycles.filter((item) => item.sequence).length > 1 && <div className="cycle-tabs">{payload.cycles.map((item) => item.sequence ? <button disabled={busy} className={item.id === cycle.id ? 'active' : ''} onClick={() => selectCycle(item.id)} key={item.id}>{`Reavaliação ${item.sequence}`}</button> : null)}</div>}
+    {mode === 'reassessment' && <aside className="reassessment-workout"><strong>Treino 01 da evolução</strong><span>{weeksError ? 'Acompanhamento temporariamente indisponível' : `${programWeeks.filter(item=>(item.trainingNumber||1)===1&&item.isCompleted).length} de 6 semanas concluídas`}</span><p>O primeiro treino permanece visível como referência durante esta reavaliação.</p></aside>}
     {message && <div className="assessment-message" role="status" aria-live="polite">{message}</div>}
-    <div className="assessment-layout"><nav className="stage-list">{stages.map(([key, title, description]) => { const status = cycle.stageStatuses[key] || 'PENDING'; return <button key={key} className={open === key ? 'active' : ''} onClick={() => setOpen(key)}><span className={`stage-dot ${status.toLowerCase()}`}>✓</span><span className="stage-copy"><strong>{title}</strong><small>{description}</small></span><em className={`stage-card-status ${status.toLowerCase()}`}>{statusLabel[status]}</em></button> })}</nav>
-      <article className="stage-panel" ref={stagePanelRef}><div className="stage-heading"><div><span>Etapa da avaliação</span><h3>{stages.find(([key]) => key === open)?.[1]}</h3></div><span className="stage-status">{statusLabel[cycle.stageStatuses[open]]}</span></div>
-        {open === 'ANAMNESIS' && (cycle.sequence ? <ReassessmentAnamnesis data={form.ANAMNESIS || {}} set={(k, v) => setField('ANAMNESIS', k, v)} consent={form.healthConsent} setConsent={(v) => setForm((old) => ({ ...old, healthConsent: v }))} /> : <Anamnesis data={form.ANAMNESIS || {}} set={(k, v) => setField('ANAMNESIS', k, v)} consent={form.healthConsent} setConsent={(v) => setForm((old) => ({ ...old, healthConsent: v }))} />)}
+    {refreshError && <div className="privacy-note">Foto enviada. Atualize os dados para conferir o progresso. <button type="button" disabled={busy} onClick={refreshProgress}>Atualizar dados</button></div>}
+    {unsaved && editable && <small role="status">Você possui alterações ainda não salvas.</small>}
+    <div className="assessment-layout"><nav className="stage-list">{stages.map(([key, title, description]) => { const status = cycle.stageStatuses[key] || 'PENDING'; return <button key={key} className={open === key ? 'active' : ''} disabled={busy} onClick={() => setOpen(key)}><span className={`stage-dot ${status.toLowerCase()}`}>✓</span><span className="stage-copy"><strong>{title}</strong><small>{description}</small></span><em className={`stage-card-status ${status.toLowerCase()}`}>{statusLabel[status]}</em></button> })}</nav>
+      <article className="stage-panel" ref={stagePanelRef}><div className="stage-heading"><div><span>Etapa da avaliação</span><h3>{stages.find(([key]) => key === open)?.[1]}</h3></div><span className="stage-status">{statusLabel[cycle.stageStatuses[open] || 'PENDING']}</span></div>
+        <fieldset className="assessment-fields" disabled={busy || !editable}>
+        {open === 'ANAMNESIS' && (cycle.sequence ? <ReassessmentAnamnesis data={form.ANAMNESIS || {}} set={(k, v) => setField('ANAMNESIS', k, v)} consent={form.healthConsent} setConsent={setConsent} /> : <Anamnesis data={form.ANAMNESIS || {}} set={(k, v) => setField('ANAMNESIS', k, v)} consent={form.healthConsent} setConsent={setConsent} />)}
         {open === 'BODY' && <Body data={form.BODY || {}} set={(k, v) => setField('BODY', k, v)} />}
         {open === 'STRENGTH' && <Strength cycle={displayedCycle} disabled={busy || cycle.status === 'COMPLETED' || cycle.expired} data={form.STRENGTH || {}} set={(key, field, value) => setField('STRENGTH', key, field ? { ...(form.STRENGTH?.[key] || {}), [field]: value, ...(field === 'notPerformed' ? { loadKg: null, repetitions: null, notPerformedReason: null } : {}) } : value)} />}
         {open === 'ENDURANCE' && <Endurance data={form.ENDURANCE || {}} set={(k, v) => setField('ENDURANCE', k, v)} />}
+        </fieldset>
         {open === 'POSTURAL' && <PosturalPhotos cycle={cycle} busy={busy} photo={photo} onPreview={setPhotoGuide} />}
         {open !== 'POSTURAL' && cycle.status !== 'COMPLETED' && !cycle.expired && <div className="stage-actions"><button disabled={busy} onClick={() => save(open, false)}>{busy ? 'Salvando…' : 'Salvar rascunho'}</button><button className="primary" disabled={busy} onClick={() => save(open, true)}>{busy ? 'Processando…' : 'Concluir etapa'}</button></div>}
       </article></div>
@@ -109,7 +269,7 @@ export default function StudentAssessments({ mode = 'assessment' }) {
 function PosturalPhotos({ cycle, busy, photo, onPreview }) {
   const canUpload = !busy && cycle.status !== 'COMPLETED' && !cycle.expired
   return <div><div className="privacy-note"><strong>Suas fotos são privadas.</strong><p>Use as demonstrações ao lado para repetir cada posição. Clique na imagem para ampliá-la. O envio permite somente a avaliação profissional.</p></div><div className="photo-grid">{photoGuides.map((guide) => {
-    const existing = cycle.photos.find((item) => item.view === guide.key)
+    const existing = (cycle.photos || []).find((item) => item.view === guide.key)
     return <article className="photo-guide-card" key={guide.key}>
       <button type="button" className="photo-guide-preview" onClick={() => onPreview(guide)} aria-label={`Ampliar demonstração de ${guide.label}`}><img src={guide.image} alt={`Demonstração de ${guide.label}`} loading="lazy" /><span>Ampliar</span></button>
       <div className="photo-guide-content"><strong>{guide.label}</strong><p>{guide.instructions}</p><small>{guide.purpose}</small><SavedPhoto photo={existing} /><label className={`photo-upload ${!canUpload ? 'disabled' : ''}`}><span>{busy ? 'Enviando foto…' : existing ? 'Trocar foto salva' : 'Selecionar sua foto'}</span><input type="file" accept="image/*,.heic,.heif" disabled={!canUpload} onChange={(event) => { const file = event.target.files[0]; event.target.value = ''; photo(guide.key, file) }} /></label></div>
@@ -173,3 +333,4 @@ export function Strength({ cycle, data, set, disabled = false }) {
   </fieldset>
 }
 function Endurance({ data, set }) { const modality=data.modality==='WALKING_6MIN'?'WALKING_6MIN':'TREADMILL_5MIN';const distance=Number(data.distanceMeters);const hasDistance=Number.isFinite(distance)&&distance>0;const vam=modality==='TREADMILL_5MIN'&&hasDistance?(distance/83.33).toFixed(2):null;const vo2=hasDistance?(modality==='WALKING_6MIN'?4.948+0.023*distance:Number(vam)*3.5).toFixed(2):'—';return <div className="assessment-form"><h4>Teste Cardiorrespiratório</h4><div className="form-grid"><Field label="Modalidade"><select value={modality} onChange={e=>set('modality',e.target.value)}><option value="TREADMILL_5MIN">Corrida na esteira - 5 minutos</option><option value="WALKING_6MIN">Caminhada - 6 minutos</option></select></Field><Field label="Distância percorrida (metros)"><input type="number" min="0" value={data.distanceMeters??''} onChange={e=>set('distanceMeters',e.target.value)}/></Field></div><div className="cardio-results"><div><span>Resultado da VAM</span>{modality==='TREADMILL_5MIN'?<strong>{vam||'—'} <small>km/h</small></strong>:<strong className="not-applicable">Não se aplica <small>à caminhada</small></strong>}</div><div><span>Resultado do VO₂ máximo</span><strong>{vo2} <small>mL/kg/min</small></strong></div></div><div className="privacy-note"><strong>{modality==='WALKING_6MIN'?'Caminhada de 6 minutos':'Corrida de 5 minutos'}</strong><p>{modality==='WALKING_6MIN'?'Indicado para quem não pode correr. Cálculo: 4,948 + (0,023 × distância em metros).':'O VO₂ máximo é calculado multiplicando o resultado da VAM por 3,5.'}</p></div></div> }
+

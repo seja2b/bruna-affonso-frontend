@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const assessments = fs.readFileSync(new URL('../src/pages/student/StudentAssessments.jsx', import.meta.url), 'utf8')
+const privatePhoto = fs.readFileSync(new URL('../src/utils/usePrivateAssessmentPhoto.js', import.meta.url), 'utf8')
 const styles = fs.readFileSync(new URL('../src/pages/student/StudentAssessments.css', import.meta.url), 'utf8')
 const shell = fs.readFileSync(new URL('../src/components/student/StudentShell.css', import.meta.url), 'utf8')
 const weeks = fs.readFileSync(new URL('../src/components/StudentWeeks.jsx', import.meta.url), 'utf8')
@@ -31,7 +32,7 @@ test('postural photo cards and bottom spacing are mobile-safe', () => {
 test('student photos accept phone formats and remain visibly saved', () => {
   assert.match(assessments, /accept="image\/\*,\.heic,\.heif"/)
   assert.match(assessments, /prepareAssessmentPhoto/)
-  assert.match(assessments, /responseType: 'blob'/)
+  assert.match(privatePhoto, /responseType: 'blob'/)
   assert.match(assessments, /Foto anexada e salva com segurança/)
   assert.match(styles, /\.saved-photo/)
 })
@@ -49,3 +50,4 @@ test('profile photos support phone formats and mobile videos use a vertical play
   assert.match(profile, /prepareImageFile/)
   assert.match(videoStyles, /\.student-video-player\{width:100%;aspect-ratio:9\/16/)
 })
+
