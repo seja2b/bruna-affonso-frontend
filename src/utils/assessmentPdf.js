@@ -79,11 +79,13 @@ async function embedPhoto(pdf, response, mime) {
 }
 const officialBlue=rgb(1/255,50/255,200/255)
 const officialNavy=rgb(1/255,4/255,26/255)
+const reportPhotoViews={FRONT:'Frente',BACK:'Costas'}
 
 export async function generateAssessmentPdf({cycle,previous,student,professional=false,weeks=[],trackingAvailable=true,onProgress=()=>{}}){
   if (!cycle || typeof cycle !== 'object') throw new Error('Avaliação indisponível. Atualize a página e tente novamente.')
   const unavailablePhotos = []
-  const totalPhotos = (Array.isArray(previous?.photos) ? previous.photos.length : 0) + (Array.isArray(cycle.photos) ? cycle.photos.length : 0)
+  const includedPhotoCount = photos => (Array.isArray(photos) ? photos.filter(photo=>Object.prototype.hasOwnProperty.call(reportPhotoViews,photo?.view)).length : 0)
+  const totalPhotos = includedPhotoCount(previous?.photos) + includedPhotoCount(cycle.photos)
   let processedPhotos = 0
   const pdf=await PDFDocument.create(),regular=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);let page,y
   const addPage=()=>{page=pdf.addPage([595.28,841.89]);y=740};addPage()
@@ -99,11 +101,18 @@ export async function generateAssessmentPdf({cycle,previous,student,professional
     for(const line of lines){ensure(14);if(line)page.drawText(line,{x:50,y,size:9,font:regular,color:rgb(.12,.16,.25)});y-=14}
     y-=5
   }
+  const paragraph=(value)=>{
+    const lines=wrap(value,regular,9,501)
+    for(const line of lines){ensure(14);if(line)page.drawText(line,{x:50,y,size:9,font:regular,color:rgb(.12,.16,.25)});y-=14}
+    y-=8
+  }
+  const reportPhotos=(photos)=>Object.keys(reportPhotoViews).map(view=>(photos||[]).find(photo=>photo.view===view)).filter(Boolean)
   const photosSection=async(photos,heading)=>{
-    if(!Array.isArray(photos)||!photos.length)return
+    const selected=reportPhotos(photos)
+    if(!selected.length)return
     title(heading,195)
-    for(const photo of photos){
-      const label=photo?.view||'Sem identificação'
+    for(const photo of selected){
+      const label=reportPhotoViews[photo.view]||photo?.view||'Sem identificação'
       try{
         const response=await api.get(photo.url,{responseType:'arraybuffer',timeout:15000})
         const image=await embedPhoto(pdf,response,photo.mimeType),dimensions=image.scaleToFit(170,170)
@@ -120,6 +129,29 @@ export async function generateAssessmentPdf({cycle,previous,student,professional
       }
     }
   }
+  const comparisonPhotosSection=async(beforePhotos,afterPhotos)=>{
+    const pairs=Object.keys(reportPhotoViews).map(view=>[(beforePhotos||[]).find(photo=>photo.view===view),(afterPhotos||[]).find(photo=>photo.view===view),view]).filter(([before,after])=>before&&after)
+    if(!pairs.length)return
+    title('Comparação postural - antes e depois',224)
+    for(const [before,after,view] of pairs){
+      ensure(224);page.drawText(reportPhotoViews[view],{x:50,y,size:11,font:bold,color:rgb(.15,.23,.42)});y-=18
+      for(const [photo,column,label] of [[before,0,'Avaliação anterior'],[after,1,'Reavaliação atual']]){
+        const x=50+column*250
+        try{const response=await api.get(photo.url,{responseType:'arraybuffer',timeout:15000}),image=await embedPhoto(pdf,response,photo.mimeType),dimensions=image.scaleToFit(220,175);page.drawImage(image,{x:x+(220-dimensions.width)/2,y:y-dimensions.height,width:dimensions.width,height:dimensions.height});page.drawText(label,{x,y:y-187,size:8,font:bold,color:rgb(.44,.48,.55)})}
+        catch{unavailablePhotos.push(`${reportPhotoViews[view]} - ${label}`);page.drawText(`${label}: imagem indisponível`,{x,y:y-24,size:8,font:regular,color:rgb(.44,.48,.55)})}
+        finally{processedPhotos++;onProgress({processedPhotos,totalPhotos})}
+      }
+      y-=205
+    }
+  }
+/* Rebased implementation retained above.
+  const title=(text,minContent=16)=>{const topGap=y<735?10:0;ensure(topGap+25+minContent);y-=topGap;page.drawText(safe(text),{x:44,y,size:13,font:bold,color:rgb(.15,.23,.42)});y-=25}
+  const row=(label,value)=>{const lines=wrap(`${label}: ${safe(value)}`);ensure(lines.length*14+5);lines.forEach((line,index)=>page.drawText(line,{x:50,y:y-index*14,size:9,font:regular,color:rgb(.12,.16,.25)}));y-=lines.length*14+5}
+  const paragraph=(value)=>{const lines=wrap(value,92);ensure(lines.length*14+8);lines.forEach((line,index)=>page.drawText(line,{x:50,y:y-index*14,size:9,font:regular,color:rgb(.12,.16,.25)}));y-=lines.length*14+8}
+  const reportPhotos=(photos)=>Object.keys(reportPhotoViews).map(view=>(photos||[]).find(photo=>photo.view===view)).filter(Boolean)
+  const photosSection=async(photos,heading)=>{const selected=reportPhotos(photos);if(!selected.length)return;title(heading);for(let index=0;index<selected.length;index+=2){const group=selected.slice(index,index+2);ensure(210);for(let column=0;column<group.length;column++){const photo=group[column],x=50+column*250;try{const response=await api.get(photo.url,{responseType:'arraybuffer'}),image=await embedPhoto(pdf,response,photo.mimeType),dimensions=image.scaleToFit(220,175);page.drawImage(image,{x:x+(220-dimensions.width)/2,y:y-dimensions.height,width:dimensions.width,height:dimensions.height});page.drawText(reportPhotoViews[photo.view],{x,y:y-187,size:8,font:bold,color:rgb(.44,.48,.55)})}catch(error){page.drawText(`Foto ${reportPhotoViews[photo.view]} indisponível`,{x,y:y-24,size:8,font:regular,color:rgb(.44,.48,.55)})}}y-=205}}
+  const comparisonPhotosSection=async(beforePhotos,afterPhotos)=>{const pairs=Object.keys(reportPhotoViews).map(view=>[(beforePhotos||[]).find(photo=>photo.view===view),(afterPhotos||[]).find(photo=>photo.view===view),view]).filter(([before,after])=>before&&after);if(!pairs.length)return;title('Comparação postural - antes e depois');for(const [before,after,view] of pairs){ensure(224);page.drawText(reportPhotoViews[view],{x:50,y,size:11,font:bold,color:rgb(.15,.23,.42)});y-=18;for(const [photo,column,label] of [[before,0,'Avaliação anterior'],[after,1,'Reavaliação atual']]){const x=50+column*250;try{const response=await api.get(photo.url,{responseType:'arraybuffer'}),image=await embedPhoto(pdf,response,photo.mimeType),dimensions=image.scaleToFit(220,175);page.drawImage(image,{x:x+(220-dimensions.width)/2,y:y-dimensions.height,width:dimensions.width,height:dimensions.height});page.drawText(label,{x,y:y-187,size:8,font:bold,color:rgb(.44,.48,.55)})}catch(error){page.drawText(`${label}: imagem indisponível`,{x,y:y-24,size:8,font:regular,color:rgb(.44,.48,.55)})}}y-=205}}
+*/
   const kg=(value)=>Number(value).toLocaleString('pt-BR',{maximumFractionDigits:2})
   const drawEvolutionCard=(exercise)=>{
     const summary=evolutionSummary(exercise.points),recorded=exercise.points.filter(point=>Number.isFinite(point.weight))
@@ -159,7 +191,7 @@ export async function generateAssessmentPdf({cycle,previous,student,professional
   page.drawText('ALUNA',{x:60,y:y-18,size:7,font:bold,color:officialBlue})
   nameLines.forEach((line,index)=>page.drawText(line,{x:58,y:y-39-index*18,size:15,font:bold,color:rgb(.09,.13,.23)}))
   y-=nameHeight+19
-  row('Início',formatDate(cycle.startedAt||cycle.createdAt));row('Prazo',formatDate(cycle.deadlineAt));row('Conclusão',cycle.completedAt?formatDate(cycle.completedAt):'Em andamento');row('Progresso',`${cycle.progress??0}%`);Object.entries(cycle.stageStatuses||{}).forEach(([stage,status])=>row(stageLabels[stage]||stage,statusLabels[status]||status))
+  row('Data da avaliação',formatDate(cycle.completedAt||cycle.startedAt||cycle.createdAt))
   const bodyRows=Object.entries(labels).filter(([key])=>cycle.bodyAssessment&&hasValue(cycle.bodyAssessment[key]))
   if(bodyRows.length){title('Medidas corporais',bodyRows.length*19);bodyRows.forEach(([key,label])=>row(label,cycle.bodyAssessment[key]))}
   const completedStrength=strengthExercises.filter(([key])=>hasValue(cycle.strengthTest?.[key]?.loadKg)||hasValue(cycle.strengthTest?.[key]?.repetitions)||cycle.strengthResults?.exercises?.[key])
@@ -191,10 +223,10 @@ export async function generateAssessmentPdf({cycle,previous,student,professional
     ;[['pushUps','Flexões'],['plankSeconds','Prancha (s)'],['abdominalReps','Abdominal']].forEach(([key,label])=>row(label,`${safe(previousResistance[key])} -> ${safe(resistance[key])}`))
     row('VAM (km/h)', `${safe(previous.enduranceTest?.vamKmh)} -> ${safe(cycle.enduranceTest?.vamKmh)}`)
   }
-  if(Object.values(cycle.anamnesis||{}).some(hasValue)){title(professional?'Anamnese - acesso profissional':'Minha anamnese');Object.entries(cycle.anamnesis).forEach(([key,value])=>{if(hasValue(value))row(anamnesisLabels[key]||key,value)})}
+  if(hasValue(cycle.professionalDiagnosis)){title('Diagnóstico e parecer profissional',45);paragraph(cycle.professionalDiagnosis)}
   if(professional)evolutionSection()
-  if(previous)await photosSection(previous.photos,'Fotos anteriores - comparação')
-  await photosSection(cycle.photos,cycle.sequence?'Fotos atuais - reavaliação':'Fotos da avaliação postural')
+  if(previous)await comparisonPhotosSection(previous.photos,cycle.photos)
+  else await photosSection(cycle.photos,'Registro postural - frente e costas')
   let brandMark=null
   const logoController=new AbortController(),logoTimer=setTimeout(()=>logoController.abort(),8000)
   try{const response=await fetch('/brand-mark-official.png',{signal:logoController.signal});if(!response.ok)throw new Error('Logo indisponível');const bytes=new Uint8Array(await response.arrayBuffer()),logo=await pdf.embedPng(bytes);brandMark={logo,dimensions:logo.scaleToFit(48,48)}}catch{}finally{clearTimeout(logoTimer)}

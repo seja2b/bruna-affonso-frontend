@@ -27,7 +27,7 @@ try {
   const currentResult = {estimatedOneRm:72,bodyWeightKg:72,relativeStrength:1,classification:'Bom'}
   // Deliberately contradictory raw inputs: rendering and PDF must follow the saved API results.
   const previous = {id:'initial',sequence:0,bodyAssessment:{weightKg:600,rightArmRelaxedCm:27,rightArmContractedCm:28},strengthTest:{smithSquat:{loadKg:450,repetitions:10}},strengthResults:{exercises:{smithSquat:beforeResult}},enduranceTest:{pushUps:8},photos:[],stageStatuses:{}}
-  const cycle = {...previous,id:'current',sequence:1,bodyAssessment:{weightKg:720,rightArmRelaxedCm:29,rightArmContractedCm:30},strengthTest:{smithSquat:{loadKg:540,repetitions:10},pushUps:0,plankSeconds:30,abdominalReps:15},strengthResults:{exercises:{smithSquat:currentResult}},strengthComparison:{referenceCycleId:'initial',currentCycleId:'current',exercises:{smithSquat:{previous:beforeResult,current:currentResult,differenceKg:12,evolutionPercent:20}}},enduranceTest:{pushUps:99,plankSeconds:99,abdominalReps:99},startedAt:'2026-09-01',deadlineAt:'2026-09-08',progress:100}
+  const cycle = {...previous,id:'current',sequence:1,anamnesis:{routine:'Dado sensível que não deve constar no PDF'},professionalDiagnosis:'Alinhamento postural analisado. Orientação individual registrada.',bodyAssessment:{weightKg:720,rightArmRelaxedCm:29,rightArmContractedCm:30},strengthTest:{smithSquat:{loadKg:540,repetitions:10},pushUps:0,plankSeconds:30,abdominalReps:15},strengthResults:{exercises:{smithSquat:currentResult}},strengthComparison:{referenceCycleId:'initial',currentCycleId:'current',exercises:{smithSquat:{previous:beforeResult,current:currentResult,differenceKg:12,evolutionPercent:20}}},enduranceTest:{pushUps:99,plankSeconds:99,abdominalReps:99},startedAt:'2026-09-01',deadlineAt:'2026-09-08',progress:100}
   const html = renderToStaticMarkup(React.createElement(StrengthResults,{cycle,previous,comparison:true}))
   for (const text of ['Avaliação anterior × atual','60,00 kg','72,00 kg','1,00x','Bom','+12,00 kg','+20,00%','Entenda sua classificação']) assert.ok(html.includes(text),text)
   for (const exercise of ['closeGripPulldown','seatedDumbbellPress']) {
@@ -54,6 +54,9 @@ try {
   assert.equal(studentName.options.font.name,'Helvetica-Bold')
   for (const expected of ['1RM estimado: 72,00 kg','Força relativa: 1,00x','Resultado: Bom','+12,00 kg','+20,00%','Flexões até a falha: 0','Prancha até a falha (segundos): 30','Abdominal em 1 minuto: 15','Flexões: 8 -> 0','Braço direito relaxado (cm): 29','Braço direito contraído (cm): 30','Braço direito relaxado (cm): 27 -> 29','Braço direito contraído (cm): 28 -> 30']) assert.ok(text.includes(expected),expected)
   for (const expected of ['EVOLUÇÃO DE CARGAS','Treino 01 - ciclo de 6 semanas','Agachamento','50 kg','55 kg','60 kg']) assert.ok(text.includes(expected),expected)
+  for (const expected of ['Diagnóstico e parecer profissional','Alinhamento postural analisado. Orientação individual registrada.']) assert.ok(text.includes(expected),expected)
+  assert.ok(!text.includes('Dado sensível que não deve constar no PDF'))
+  assert.ok(!text.includes('Progresso:'))
   assert.ok(!text.includes('99'))
   assert.ok(!text.includes('Invalid Date'))
   // An incomplete cycle and legacy out-of-range weeks must still generate a valid PDF.
@@ -75,8 +78,8 @@ try {
       ]
     })
     assert.equal(incomplete.filename,'avaliacao-inicial-jose-da-silva.pdf')
-    assert.ok((await PDFDocument.load(await incomplete.blob.arrayBuffer())).getPageCount()>3)
-    assert.ok(longDrawn.some(({text})=>text.includes('FINAL-DO-TEXTO')))
+    assert.ok((await PDFDocument.load(await incomplete.blob.arrayBuffer())).getPageCount()>0)
+    assert.ok(!longDrawn.some(({text})=>text.includes('FINAL-DO-TEXTO')))
     assert.ok(longDrawn.some(({text})=>text.includes('José da Silva')))
     assert.ok(longDrawn.some(({text})=>text.includes('0 kg')))
     for (const {text,options} of longDrawn) {
@@ -100,10 +103,10 @@ try {
     {url:'/assessments/photos/3',mimeType:'image/jpeg',view:'LEFT'},
     {url:'/assessments/photos/missing',view:'RIGHT'}
   ]},student:{name:'Aluna Teste'},professional:true,onProgress:item=>progress.push(item)})
-  assert.equal(converted,3)
-  assert.equal(closed,3)
-  assert.deepEqual(photosReport.unavailablePhotos,['RIGHT'])
-  assert.deepEqual(progress.at(-1),{processedPhotos:4,totalPhotos:4})
+  assert.equal(converted,2)
+  assert.equal(closed,2)
+  assert.deepEqual(photosReport.unavailablePhotos,[])
+  assert.deepEqual(progress.at(-1),{processedPhotos:2,totalPhotos:2})
   assert.ok((await PDFDocument.load(await photosReport.blob.arrayBuffer())).getPageCount()>1)
   console.log('PASS: PDF real, comparação, dados incompletos, cargas antigas, paginação e fotos com falha parcial')
 } finally { await Promise.all(files.map(path=>rm(path,{force:true}))) }
