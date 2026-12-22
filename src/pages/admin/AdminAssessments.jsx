@@ -12,8 +12,28 @@ const fieldNames={weightKg:'Peso (kg)',heightCm:'Altura (cm)',waistCm:'Cintura (
 const photoLabels=Object.fromEntries(assessmentPhotoViews)
 function PrivateImage({ photo }) {
   const { src, error, retry } = usePrivateAssessmentPhoto(photo)
-  return src ? <img src={src} alt={photo.view}/> : error
-    ? <span>Foto indisponível. <button type="button" onClick={retry}>Tentar novamente</button></span> : <span>Carregando foto…</span>
+  const [expanded,setExpanded]=useState(false)
+  useEffect(()=>{
+    if(!expanded)return undefined
+    const close=event=>{if(event.key==='Escape')setExpanded(false)}
+    document.addEventListener('keydown',close)
+    return()=>document.removeEventListener('keydown',close)
+  },[expanded])
+  if(!src)return error
+    ? <span>Foto indisponível. <button type="button" onClick={retry}>Tentar novamente</button></span>
+    : <span>Carregando foto…</span>
+  const label=photoLabels[photo.view]||photo.view||'Foto da aluna'
+  return <>
+    <button type="button" className="aa-photo-open" onClick={()=>setExpanded(true)} aria-label={`Ampliar ${label}`}>
+      <img src={src} alt={label}/><span>⛶ Ampliar foto</span>
+    </button>
+    {expanded&&<div className="aa-photo-lightbox" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setExpanded(false)}}>
+      <section role="dialog" aria-modal="true" aria-label={label}>
+        <header><strong>{label}</strong><button type="button" onClick={()=>setExpanded(false)} aria-label="Fechar imagem ampliada">×</button></header>
+        <img src={src} alt={label}/>
+      </section>
+    </div>}
+  </>
 }
 export function delta(current,previous,key,suffix='') {
   const first=current?.[key], second=previous?.[key]
